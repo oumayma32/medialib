@@ -1,0 +1,163 @@
+@page "/agents"
+@attribute [Authorize(Roles = "Bibliothecaire,Admin")]
+@inject MediaLibApi Api
+
+<PageTitle>Agents et WhatsApp — MediaLib</PageTitle>
+<h1>Agents et WhatsApp</h1>
+
+@if (erreur is not null) { <div class="alert error">@erreur</div> }
+@if (message is not null) { <div class="alert ok">@message</div> }
+
+@if (statut is not null)
+{
+    <div class="status-cards">
+        <div class="stat"><span class="stat-icon"><Icon Nom="sparkles" Taille="22" /></span>
+            <b>@(statut.LlmDisponible ? "Actif" : "Indisponible")</b><small>Modèle local · @statut.Modele</small></div>
+        <div class="stat"><span class="stat-icon"><Icon Nom="bell" Taille="22" /></span>
+            <b>@statut.WhatsAppMode</b><small>Mode WhatsApp</small></div>
+        <div class="stat"><span class="stat-icon"><Icon Nom="layers" Taille="22" /></span>
+            <b>@statut.Agents.Count</b><small>Agents spécialisés</small></div>
+    </div>
+    @if (!statut.LlmDisponible)
+    {
+        <div class="alert error">Aucun modèle local détecté : l'agent central répond par règles. Installez Ollama puis lancez <code>ollama pull @statut.Modele</code>.</div>
+    }
+}
+
+<div class="tabs">
+    <button class="tab @(onglet == "agents" ? "on" : "")" @onclick='() => onglet = "agents"'>Agents</button>
+    <button class="tab @(onglet == "whatsapp" ? "on" : "")" @onclick='() => onglet = "whatsapp"'>Messages WhatsApp</button>
+    <button class="tab @(onglet == "traces" ? "on" : "")" @onclick='() => onglet = "traces"'>Journal d'audit</button>
+</div>
+
+@if (onglet == "agents" && statut is not null)
+{
+    <div class="agents-grid">
+        <div class="card agent-card orchestrateur">
+            <h3><span class="agent-chip">orchestrateur</span> Agent central</h3>
+            <p class="muted">Dialogue avec l'utilisateur, choisit les agents à solliciter et assemble la réponse. Il n'a qu'un seul outil : déléguer.</p>
+        </div>
+        @foreach (var a in statut.Agents)
+        {
+            <div class="card agent-card @(a.Accessible ? "" : "off")">
+                <h3><span class="agent-chip">@a.Nom</span></h3>
+                <p class="muted">@a.Description</p>
+                <div class="tool-chips">
+                    @foreach (var o in a.Outils) { <span class="tool-chip">@o</span> }
+                </div>
+                @if (!a.Accessible) { <small class="muted">Réservé à un rôle supérieur.</small> }
+            </div>
+        }
+    </div>
+}
+
+@if (onglet == "whatsapp")
+{
+    <div class="row wrap">
+        <button class="btn" disabled="@occupe" @onclick="Apercu">Aperçu des messages à envoyer</button>
+        <button class="btn green" disabled="@occupe" @onclick="Lancer">Planifier et envoyer maintenant</button>
+        <button class="btn ghost" disabled="@occupe" @onclick="ChargerJournal">Actualiser</button>
+    </div>
+
+    @if (apercu is not null)
+    {
+        <h2>Aperçu (rien n'est envoyé)</h2>
+        @if (apercu.Count == 0) { <p class="muted">Aucun nouveau message à planifier.</p> }
+        <div class="wa-list">
+            @foreach (var n in apercu) { <div class="wa-bubble"><small>@n.Type → @n.Destinataire</small>@n.Contenu</div> }
+        </div>
+    }
+
+    <h2>Journal des messages</h2>
+    @if (journal.Count == 0) { <p class="muted">Aucun message pour le moment.</p> }
+    <div class="table-wrap scroll"><table>
+        <thead><tr><th>#</th><th>Type</th><th>Destinataire</th><th>Message</th><th>Statut</th><th>Prévu</th></tr></thead>
+        <tbody>
+        @foreach (var n in journal)
+        {
+            <tr>
+                <td>@n.Id</td><td>@n.Type</td><td>@n.Destinataire</td><td class="msg-cell">@n.Contenu</td>
+                <td><span class="badge @ClasseStatut(n.Statut)" title="@n.Erreur">@n.Statut</span></td>
+                <td>@Fmt.Date(n.PlanifieeLe)</td>
+            </tr>
+        }
+        </tbody>
+    </table></div>
+
+    <h2>Modèles de messages à créer dans WhatsApp Business</h2>
+    <p class="muted">Les messages proactifs doivent utiliser des modèles approuvés par Meta. Variables : {{1}}, {{2}}…</p>
+    @foreach (var m in modeles)
+    {
+        <div class="card model"><b>@m.Nom</b> <small class="muted">· @m.Usage</small><code>@m.Corps</code></div>
+    }
+}
+
+@if (onglet == "traces")
+{
+    <div class="table-wrap scroll"><table>
+        <thead><tr><th>Date</th><th>Utilisateur</th><th>Agent</th><th>Outil</th><th>Entrée</th><th>Résultat</th><th>Durée</th></tr></thead>
+        <tbody>
+        @foreach (var t in traces)
+        {
+            <tr class="@(t.Succes ? "" : "ligne-ko")">
+                <td>@Fmt.Date(t.Date)</td><td>@t.Utilisateur</td><td><span class="agent-chip">@t.Agent</span></td><td>@t.Outil</td>
+                <td class="msg-cell"><code>@t.Entree</code></td><td class="msg-cell">@t.Sortie</td><td>@t.DureeMs ms</td>
+            </tr>
+        }
+        @if (traces.Count == 0) { <tr><td colspan="7" class="muted">Aucun appel d'agent enregistré.</td></tr> }
+        </tbody>
+    </table></div>
+}
+
+@code {
+    AgentsStatutDto? statut;
+    List<NotificationDto> journal = [];
+    List<NotificationDto>? apercu;
+    List<ModeleDto> modeles = [];
+    List<TraceAgentDto> traces = [];
+    string onglet = "agents";
+    string? erreur, message;
+    bool occupe;
+
+    static string ClasseStatut(string statut) => statut switch
+    {
+        "Envoyee" or "Simulee" => "ok",
+        "Echec" => "ko",
+        _ => "",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var s = await Api.StatutAgentsAsync();
+        if (s.Ok) statut = s.Valeur; else erreur = s.Erreur;
+        var m = await Api.ModelesWhatsAppAsync();
+        if (m.Ok) modeles = m.Valeur ?? [];
+        var t = await Api.TracesAgentsAsync();
+        if (t.Ok) traces = t.Valeur ?? [];
+        await ChargerJournal();
+    }
+
+    async Task ChargerJournal()
+    {
+        var r = await Api.NotificationsAsync();
+        if (r.Ok) journal = r.Valeur ?? []; else erreur = r.Erreur;
+    }
+
+    async Task Apercu()
+    {
+        occupe = true;
+        message = null;
+        var r = await Api.PlanifierAsync(true);
+        if (r.Ok) { apercu = r.Valeur?.Notifications.ToList() ?? []; erreur = null; } else erreur = r.Erreur;
+        occupe = false;
+    }
+
+    async Task Lancer()
+    {
+        occupe = true;
+        var r = await Api.PlanifierAsync(false);
+        if (r.Ok) { message = $"{r.Valeur?.Nombre ?? 0} message(s) planifié(s) puis envoyé(s) ou simulé(s)."; erreur = null; apercu = null; await ChargerJournal(); }
+        else erreur = r.Erreur;
+        occupe = false;
+    }
+}

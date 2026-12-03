@@ -1,0 +1,14 @@
+@inherits LayoutComponentBase
+
+<div class="shell">
+    <div class="panel">
+        <Sidebar />
+        <div class="main">
+            <TopBar />
+            <main class="page">
+                @Body
+            </main>
+        </div>
+    </div>
+    <AssistantWidget />
+</div>

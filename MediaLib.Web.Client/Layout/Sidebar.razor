@@ -1,0 +1,51 @@
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<aside class="sidebar">
+    <a class="logo" href="">
+        <span class="logo-mark"><Icon Nom="book" Taille="22" /></span>
+        <span class="logo-text">MediaLib</span>
+    </a>
+
+    <nav>
+        <NavLink class="nav-item" href="" Match="NavLinkMatch.All"><Icon Nom="home" /><span>Accueil</span></NavLink>
+        <NavLink class="nav-item" href="catalogue"><Icon Nom="grid" /><span>Catalogue</span></NavLink>
+
+        <AuthorizeView Roles="Membre">
+            <NavLink class="nav-item" href="mes-emprunts"><Icon Nom="clock" /><span>Mes emprunts</span></NavLink>
+        </AuthorizeView>
+
+        <AuthorizeView Roles="Bibliothecaire,Admin">
+            <p class="nav-title">Gestion</p>
+            <NavLink class="nav-item" href="gestion/livres"><Icon Nom="book" /><span>Livres</span></NavLink>
+            <NavLink class="nav-item" href="gestion/referentiels"><Icon Nom="layers" /><span>Auteurs et catégories</span></NavLink>
+            <NavLink class="nav-item" href="suivi"><Icon Nom="clock" /><span>Suivi des emprunts</span></NavLink>
+            <NavLink class="nav-item" href="tableau-de-bord"><Icon Nom="chart" /><span>Tableau de bord</span></NavLink>
+            <NavLink class="nav-item" href="agents"><Icon Nom="sparkles" /><span>Agents et WhatsApp</span></NavLink>
+        </AuthorizeView>
+
+        <AuthorizeView Roles="Admin">
+            <NavLink class="nav-item" href="admin/utilisateurs"><Icon Nom="users" /><span>Utilisateurs</span></NavLink>
+        </AuthorizeView>
+    </nav>
+
+    <div class="nav-bottom">
+        <AuthorizeView>
+            <Authorized>
+                <NavLink class="nav-item" href="profil"><Icon Nom="user" /><span>Mon profil</span></NavLink>
+                <button class="nav-item" @onclick="Deconnecter"><Icon Nom="logout" /><span>Déconnexion</span></button>
+            </Authorized>
+            <NotAuthorized>
+                <NavLink class="nav-item" href="connexion"><Icon Nom="login" /><span>Connexion</span></NavLink>
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
+</aside>
+
+@code {
+    async Task Deconnecter()
+    {
+        await Session.DeconnexionAsync();
+        Nav.NavigateTo("");
+    }
+}

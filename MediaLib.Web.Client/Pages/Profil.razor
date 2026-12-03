@@ -1,0 +1,98 @@
+@page "/profil"
+@attribute [Authorize]
+@inject MediaLibApi Api
+@inject AuthSession Session
+
+<PageTitle>Mon profil — MediaLib</PageTitle>
+<h1>Mon profil</h1>
+
+@if (profil is null && erreur is null) { <p class="muted">Chargement…</p> }
+@if (erreur is not null) { <div class="alert error">@erreur</div> }
+@if (message is not null) { <div class="alert ok">@message</div> }
+
+@if (profil is not null)
+{
+    <div class="card narrow">
+        <p><strong>@profil.Email</strong></p>
+        <p class="muted">Inscrit le @Fmt.Date(profil.DateInscription) · Rôle : @string.Join(", ", profil.Roles)</p>
+        <EditForm Model="edition" OnValidSubmit="Enregistrer" class="form">
+            <DataAnnotationsValidator />
+            <div class="form-label">Photo de profil</div>
+            <ImagePicker @bind-Value="edition.AvatarRef" Nom="@($"{edition.Prenom} {edition.Nom}")" Avatars="true" Taille="84" />
+            <label>Prénom <InputText class="input" @bind-Value="edition.Prenom" /></label>
+            <ValidationMessage For="() => edition.Prenom" />
+            <label>Nom <InputText class="input" @bind-Value="edition.Nom" /></label>
+            <ValidationMessage For="() => edition.Nom" />
+            <div class="form-label">Notifications WhatsApp</div>
+            <label>Numéro WhatsApp
+                <InputText class="input" type="tel" inputmode="tel" maxlength="20" placeholder="+216 22 123 456" @bind-Value="edition.Telephone" />
+            </label>
+            <ValidationMessage For="() => edition.Telephone" />
+            <label class="check"><InputCheckbox @bind-Value="edition.WhatsAppActif" />
+                <AuthorizeView Roles="Bibliothecaire,Admin" Context="biblio">
+                    <Authorized>Recevoir par WhatsApp : point du jour, livres non rendus et pénalités à encaisser</Authorized>
+                    <NotAuthorized>Recevoir par WhatsApp : confirmation d'emprunt (prix et date limite), rappels avant l'échéance et alertes de retard</NotAuthorized>
+                </AuthorizeView>
+            </label>
+            <ValidationMessage For="() => edition.WhatsAppActif" />
+            <div class="row wrap">
+                <button class="btn" type="submit">Enregistrer</button>
+                <button class="btn ghost" type="button" @onclick="Tester" disabled="@(!profil.WhatsAppActif)">Envoyer un message de test</button>
+            </div>
+        </EditForm>
+    </div>
+
+    @if (messages.Count > 0)
+    {
+        <h2>Mes messages WhatsApp</h2>
+        <div class="wa-list">
+            @foreach (var n in messages)
+            {
+                <div class="wa-bubble"><small>@n.Type · @n.Statut · @Fmt.Date(n.PlanifieeLe)</small>@n.Contenu</div>
+            }
+        </div>
+    }
+}
+
+@code {
+    ProfilDto? profil;
+    List<NotificationDto> messages = [];
+    ProfilEditDto edition = new();
+    string? erreur, message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var r = await Api.ProfilAsync();
+        if (!r.Ok) { erreur = r.Erreur; return; }
+        profil = r.Valeur;
+        edition = new ProfilEditDto
+        {
+            Nom = profil!.Nom, Prenom = profil.Prenom, AvatarRef = profil.AvatarRef,
+            Telephone = profil.Telephone, WhatsAppActif = profil.WhatsAppActif,
+        };
+        var n = await Api.MesNotificationsAsync();
+        if (n.Ok) messages = n.Valeur ?? [];
+    }
+
+    async Task Enregistrer()
+    {
+        erreur = null;
+        message = null;
+        var r = await Api.ModifierProfilAsync(edition);
+        if (!r.Ok) { erreur = r.Erreur; return; }
+        profil = r.Valeur;
+        message = "Profil mis à jour.";
+        await Session.RenouvelerAsync();
+        var n = await Api.MesNotificationsAsync();
+        if (n.Ok) messages = n.Valeur ?? [];
+    }
+
+    async Task Tester()
+    {
+        erreur = null;
+        var r = await Api.TestWhatsAppAsync();
+        if (r.Ok) message = r.Valeur; else erreur = r.Erreur;
+        var n = await Api.MesNotificationsAsync();
+        if (n.Ok) messages = n.Valeur ?? [];
+    }
+}

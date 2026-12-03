@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="MediaLib.Shared/MediaLib.Shared.csproj" />
+  <Project Path="MediaLib.Api/MediaLib.Api.csproj" />
+  <Project Path="MediaLib.Web/MediaLib.Web.csproj" />
+  <Project Path="MediaLib.Web.Client/MediaLib.Web.Client.csproj" />
+  <Project Path="MediaLib.Tests/MediaLib.Tests.csproj" />
+</Solution>

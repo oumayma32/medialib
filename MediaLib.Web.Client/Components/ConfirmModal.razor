@@ -1,0 +1,25 @@
+@if (Visible)
+{
+    <div class="overlay" @onclick="Annuler">
+        <div class="modal" @onclick:stopPropagation="true">
+            <h3>@Titre</h3>
+            <p>@Message</p>
+            <div class="row end">
+                <button class="btn ghost" @onclick="Annuler">Annuler</button>
+                <button class="btn danger" @onclick="Confirmer">@LibelleConfirmer</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Titre { get; set; } = "Confirmation";
+    [Parameter] public string Message { get; set; } = "";
+    [Parameter] public string LibelleConfirmer { get; set; } = "Supprimer";
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    Task Confirmer() => OnConfirm.InvokeAsync();
+    Task Annuler() => OnCancel.InvokeAsync();
+}

@@ -1,0 +1,65 @@
+@page "/mes-emprunts"
+@attribute [Authorize(Roles = "Membre")]
+@inject MediaLibApi Api
+
+<PageTitle>Mes emprunts — MediaLib</PageTitle>
+<h1>Mes emprunts</h1>
+
+@if (erreur is not null) { <div class="alert error">@erreur</div> }
+@if (emprunts is null) { <p class="muted">Chargement…</p> }
+else
+{
+    var enCours = emprunts.Where(e => e.DateRetourEffective is null).ToList();
+    var historique = emprunts.Where(e => e.DateRetourEffective is not null).ToList();
+
+    <h2>En cours (@enCours.Count / 5)</h2>
+    @if (enCours.Any(e => e.EnRetard))
+    {
+        <div class="alert error">⚠ Vous avez des livres en retard : merci de les rapporter rapidement.</div>
+    }
+    @if (enCours.Count == 0) { <p class="muted">Aucun emprunt en cours. <a href="catalogue">Parcourir le catalogue</a></p> }
+    else
+    {
+        <div class="table-wrap"><table>
+            <thead><tr><th>Livre</th><th>Emprunté le</th><th>Retour prévu</th><th>Frais</th><th>Statut</th></tr></thead>
+            <tbody>
+            @foreach (var e in enCours)
+            {
+                <tr>
+                    <td class="with-cover"><Cover Id="e.LivreId" Url="@e.CouvertureUrl" Titre="@e.LivreTitre" Classe="petit" /><a href="livres/@e.LivreId">@e.LivreTitre</a></td>
+                    <td>@Fmt.Date(e.DateEmprunt)</td>
+                    <td>@Fmt.Date(e.DateRetourPrevue)</td>
+                    <td>@Argent.Prix(e.PrixMillimes)</td>
+                    <td><span class="badge @(e.EnRetard ? "ko" : "ok")">@(e.EnRetard ? $"En retard · pénalité {Argent.Format(e.PenaliteMillimes)}" : "Dans les temps")</span></td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    }
+
+    <h2>Historique</h2>
+    @if (historique.Count == 0) { <p class="muted">Pas encore d'historique.</p> }
+    else
+    {
+        <div class="table-wrap"><table>
+            <thead><tr><th>Livre</th><th>Emprunté le</th><th>Rendu le</th><th>Frais</th><th>Pénalité</th></tr></thead>
+            <tbody>
+            @foreach (var e in historique)
+            {
+                <tr><td class="with-cover"><Cover Id="e.LivreId" Url="@e.CouvertureUrl" Titre="@e.LivreTitre" Classe="petit" /><a href="livres/@e.LivreId">@e.LivreTitre</a></td><td>@Fmt.Date(e.DateEmprunt)</td><td>@Fmt.Date(e.DateRetourEffective)</td><td>@Argent.Prix(e.PrixMillimes)</td><td>@(e.PenaliteMillimes > 0 ? Argent.Format(e.PenaliteMillimes) : "—")</td></tr>
+            }
+            </tbody>
+        </table></div>
+    }
+}
+
+@code {
+    List<EmpruntDto>? emprunts;
+    string? erreur;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var r = await Api.MesEmpruntsAsync();
+        if (r.Ok) emprunts = r.Valeur ?? []; else erreur = r.Erreur;
+    }
+}

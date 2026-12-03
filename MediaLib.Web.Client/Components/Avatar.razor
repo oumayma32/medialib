@@ -1,0 +1,21 @@
+@inject ApiOptions Options
+
+@if (Source is not null)
+{
+    <img class="avatar-img @Forme" style="width:@(Taille)px;height:@(Taille)px" src="@Source" alt="@Nom" loading="lazy" />
+}
+else
+{
+    <span class="avatar-ini @Forme" style="width:@(Taille)px;height:@(Taille)px;font-size:@((int)(Taille * 0.38))px;@Fmt.Teinte(Graine)">@Fmt.Initiales(Nom)</span>
+}
+
+@code {
+    [Parameter] public string? Ref { get; set; }
+    [Parameter] public string Nom { get; set; } = "";
+    [Parameter] public int Taille { get; set; } = 36;
+    [Parameter] public string Forme { get; set; } = "rond";
+    [Parameter] public int? Id { get; set; }
+
+    string? Source => Fmt.Resoudre(Options.BaseUri, Ref);
+    int Graine => Id ?? Fmt.Graine(Nom);
+}

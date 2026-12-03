@@ -1,0 +1,127 @@
+@page "/catalogue"
+@inject MediaLibApi Api
+
+<PageTitle>Catalogue — MediaLib</PageTitle>
+<h1>Catalogue</h1>
+
+<div class="cat-chips">
+    <button class="cat-chip @(categorieId is null ? "on" : "")" @onclick="() => ChoisirCategorie(null)">Toutes</button>
+    @foreach (var c in categories)
+    {
+        <button class="cat-chip @(categorieId == c.Id ? "on" : "")" @onclick="() => ChoisirCategorie(c.Id)">
+            <Avatar Ref="@c.ImageRef" Nom="@c.Libelle" Taille="26" Forme="carre" Id="c.Id" />
+            @c.Libelle <small>@c.NombreLivres</small>
+        </button>
+    }
+</div>
+
+<div class="filters">
+    <input class="input" type="search" placeholder="Titre, auteur ou mot-clé…" value="@Recherche" @oninput="e => Recherche = e.Value?.ToString()" />
+    <select class="input" @onchange="TriChange">
+        <option value="pertinence">Pertinence</option>
+        <option value="titre">Titre (A → Z)</option>
+        <option value="titre-desc">Titre (Z → A)</option>
+        <option value="annee">Année (anciens)</option>
+        <option value="annee-desc">Année (récents)</option>
+        <option value="note-desc">Mieux notés</option>
+        <option value="recent-desc">Derniers ajouts</option>
+    </select>
+</div>
+
+@if (erreur is not null) { <div class="alert error">@erreur</div> }
+@if (chargement) { <p class="muted">Chargement…</p> }
+else if (resultat is { Items.Count: 0 }) { <p class="muted">Aucun livre ne correspond à votre recherche.</p> }
+
+@if (resultat is not null)
+{
+    <p class="muted">@resultat.TotalCount livre(s)</p>
+    <div class="grid">
+        @foreach (var l in resultat.Items) { <BookCard Livre="l" /> }
+    </div>
+    <Pager Page="resultat.Page" TotalPages="resultat.TotalPages" OnPage="AllerPage" />
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
+
+    PagedResult<LivreDto>? resultat;
+    List<CategorieDto> categories = [];
+    string? erreur;
+    bool chargement = true, charge;
+    string? recherche, derniereQ;
+    int? categorieId;
+    string tri = "pertinence";
+    bool desc;
+    int page = 1;
+    CancellationTokenSource? _attente;
+
+    string? Recherche
+    {
+        get => recherche;
+        set { recherche = value; _ = AntiRebondAsync(); }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var c = await Api.CategoriesAsync();
+        if (c.Ok) categories = c.Valeur ?? [];
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (charge && Q == derniereQ) return;
+        charge = true;
+        derniereQ = Q;
+        recherche = Q;
+        page = 1;
+        await ChargerAsync();
+    }
+
+    async Task AntiRebondAsync()
+    {
+        _attente?.Cancel();
+        _attente = new CancellationTokenSource();
+        var jeton = _attente.Token;
+        try
+        {
+            await Task.Delay(300, jeton);
+            page = 1;
+            await ChargerAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    async Task ChargerAsync()
+    {
+        chargement = true;
+        var r = await Api.LivresAsync(new LivreFiltre
+        {
+            Recherche = recherche, CategorieId = categorieId, Tri = tri, Desc = desc, Page = page, PageSize = 12,
+        });
+        if (r.Ok) { resultat = r.Valeur; erreur = null; } else erreur = r.Erreur;
+        chargement = false;
+    }
+
+    async Task ChoisirCategorie(int? id)
+    {
+        categorieId = id;
+        page = 1;
+        await ChargerAsync();
+    }
+
+    async Task TriChange(ChangeEventArgs e)
+    {
+        var valeur = e.Value?.ToString() ?? "pertinence";
+        desc = valeur.EndsWith("-desc");
+        tri = valeur.Replace("-desc", "");
+        page = 1;
+        await ChargerAsync();
+    }
+
+    async Task AllerPage(int p)
+    {
+        page = p;
+        await ChargerAsync();
+    }
+}

@@ -1,0 +1,242 @@
+@implements IDisposable
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@inject MediaLibApi Api
+@inject AssistantUi Ui
+@inject AuthenticationStateProvider Auth
+
+@if (Ui.Ouvert)
+{
+    <section class="assistant" aria-label="Agent central MediaLib">
+        <header>
+            <div class="bot-avatar"><Icon Nom="sparkles" Taille="18" /></div>
+            <div class="titres">
+                <strong>Agent central</strong>
+                <small>@(mode == "llm" ? "Agents locaux · modèle de langage actif" : mode == "direct" ? "Réponse directe · catalogue" : "Mode règles · modèle local non détecté")</small>
+            </div>
+            <button class="icon-btn light" @onclick="EffacerAsync" title="Effacer l'historique" aria-label="Effacer l'historique">🗑</button>
+            <button class="icon-btn light" @onclick="Ui.Fermer" aria-label="Fermer"><Icon Nom="x" Taille="18" /></button>
+        </header>
+
+        <div class="messages">
+            <div class="msg-list">
+                @if (messages.Count == 0)
+                {
+                    <div class="msg bot">Bonjour ! Je coordonne les agents Catalogue, Emprunts, Communication WhatsApp, Analyse et Contrôle. Que puis-je faire pour vous ?</div>
+                    <div class="chips">
+                        @foreach (var s in Suggestions)
+                        {
+                            <button class="chip" @onclick="() => Envoyer(s)">@s</button>
+                        }
+                    </div>
+                }
+                @foreach (var m in messages)
+                {
+                    <div class="msg @(m.Role == "user" ? "user" : "bot")">@m.Contenu</div>
+                    @if (m.Livres.Count > 0)
+                    {
+                        <div class="mini-list">
+                            @foreach (var l in m.Livres)
+                            {
+                                <a class="mini" href="livres/@l.Id" @onclick="Ui.Fermer">
+                                    <Cover Id="l.Id" Url="@l.CouvertureUrl" Titre="@l.Titre" Classe="petit" />
+                                    <span><b>@l.Titre</b><small>@l.AuteurNom · @(l.NombreDisponibles > 0 ? "disponible" : "emprunté") · @Argent.Prix(l.PrixMillimes)</small></span>
+                                </a>
+                            }
+                        </div>
+                    }
+                    @foreach (var a in m.Actions)
+                    {
+                        <div class="confirm">
+                            <span class="agent-chip">@a.Agent</span>
+                            <span>@a.Titre</span>
+                            <div class="row">
+                                <button class="btn small" disabled="@enAttente" @onclick="() => Confirmer(m, a)">Confirmer</button>
+                                <button class="btn small ghost" disabled="@enAttente" @onclick="() => Annuler(m, a)">Annuler</button>
+                            </div>
+                        </div>
+                    }
+                    @if (m.Etapes.Count > 0)
+                    {
+                        <details class="etapes">
+                            <summary>@m.Etapes.Count étape(s) d'agents</summary>
+                            @foreach (var e in m.Etapes)
+                            {
+                                <div class="etape @(e.Succes ? "" : "ko")">
+                                    <span class="agent-chip">@e.Agent</span> <b>@e.Outil</b>
+                                    <small>@e.Resume · @e.DureeMs ms</small>
+                                </div>
+                            }
+                        </details>
+                    }
+                }
+                @if (enAttente)
+                {
+                    <div class="msg bot typing"><i></i><i></i><i></i></div>
+                }
+            </div>
+        </div>
+
+        <div class="composer">
+            <input class="input" placeholder="Posez votre question…" maxlength="500" value="@saisie"
+                   @oninput="e => saisie = e.Value?.ToString() ?? string.Empty" @onkeydown="Touche" />
+            <button class="send" disabled="@(enAttente || string.IsNullOrWhiteSpace(saisie))" @onclick="() => Envoyer(saisie)" aria-label="Envoyer">
+                <Icon Nom="send" Taille="18" />
+            </button>
+        </div>
+    </section>
+}
+
+<button class="fab" @onclick="Ui.Basculer" aria-label="Agent central">
+    <Icon Nom="sparkles" Taille="26" />
+</button>
+
+@code {
+    class Msg
+    {
+        public string Role { get; init; } = "user";
+        public string Contenu { get; init; } = "";
+        public IReadOnlyList<LivreDto> Livres { get; init; } = [];
+        public List<ActionProposeDto> Actions { get; init; } = [];
+        public IReadOnlyList<EtapeAgentDto> Etapes { get; init; } = [];
+    }
+
+    static readonly string[] SuggestionsMembre =
+    [
+        "Résume Le Petit Prince",
+        "Un roman policier disponible",
+        "Quels sont mes emprunts ?",
+        "Vérifie l'ISBN 9782000237544",
+    ];
+
+    static readonly string[] SuggestionsPersonnel =
+    [
+        "Résume Le Petit Prince",
+        "Un roman policier disponible",
+        "Quels emprunts sont en retard ?",
+        "Vérifie l'ISBN 9782000237544",
+    ];
+
+    bool estPersonnel;
+    string[] Suggestions => estPersonnel ? SuggestionsPersonnel : SuggestionsMembre;
+
+    List<Msg> messages = [];
+    string cleUtilisateur = "";
+    string saisie = "";
+    string mode = "regles";
+    bool enAttente;
+
+    int? ContexteId => messages.LastOrDefault(m => m.Role == "assistant" && m.Livres.Count > 0)?.Livres[0].Id;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Ui.Changed += OnUiChanged;
+        Auth.AuthenticationStateChanged += OnAuthChanged;
+        await ChargerConversationAsync(await Auth.GetAuthenticationStateAsync());
+    }
+
+    void OnAuthChanged(Task<AuthenticationState> tache) => _ = InvokeAsync(async () =>
+    {
+        await ChargerConversationAsync(await tache);
+        StateHasChanged();
+    });
+
+    async Task ChargerConversationAsync(AuthenticationState etat)
+    {
+        var u = etat.User;
+        var cle = u.Identity?.IsAuthenticated == true
+            ? u.FindFirst("sub")?.Value ?? u.FindFirst("nameid")?.Value
+              ?? u.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? u.FindFirst("email")?.Value ?? u.Identity.Name ?? "inconnu"
+            : "anonyme";
+        if (cle == cleUtilisateur) return;
+        cleUtilisateur = cle;
+        estPersonnel = u.IsInRole("Bibliothecaire") || u.IsInRole("Admin");
+        messages = [];
+        saisie = "";
+        enAttente = false;
+        if (cle == "anonyme") return;
+
+        var r = await Api.HistoriqueAgentsAsync();
+        if (cle != cleUtilisateur) return;
+        if (r.Ok && r.Valeur is { } h)
+            messages = h.Select(m => new Msg { Role = m.Role, Contenu = m.Contenu, Livres = m.Livres, Etapes = m.Etapes }).ToList();
+    }
+
+    async Task EffacerAsync()
+    {
+        messages = [];
+        if (cleUtilisateur is not ("" or "anonyme")) await Api.EffacerHistoriqueAgentsAsync();
+    }
+
+    void OnUiChanged() => _ = InvokeAsync(async () =>
+    {
+        if (Ui.Ouvert && Ui.Question is { } q)
+        {
+            Ui.Question = null;
+            await Envoyer(q);
+        }
+        StateHasChanged();
+    });
+
+    Task Touche(KeyboardEventArgs e) => e.Key == "Enter" ? Envoyer(saisie) : Task.CompletedTask;
+
+    async Task Envoyer(string texte)
+    {
+        if (enAttente || string.IsNullOrWhiteSpace(texte)) return;
+        messages.Add(new Msg { Role = "user", Contenu = texte.Trim() });
+        saisie = "";
+        enAttente = true;
+        StateHasChanged();
+
+        var historique = messages
+            .Where(m => !string.IsNullOrWhiteSpace(m.Contenu))
+            .TakeLast(12)
+            .Select(m => new ChatMessageDto { Role = m.Role, Content = m.Contenu })
+            .ToList();
+
+        var r = await Api.AgentsAsync(historique, ContexteId);
+        if (r.Ok && r.Valeur is { } rep)
+        {
+            mode = rep.Mode;
+            messages.Add(new Msg
+            {
+                Role = "assistant",
+                Contenu = rep.Reponse,
+                Livres = rep.Livres,
+                Actions = rep.Actions.ToList(),
+                Etapes = rep.Etapes,
+            });
+        }
+        else
+        {
+            messages.Add(new Msg { Role = "assistant", Contenu = r.Erreur ?? "Une erreur est survenue." });
+        }
+        enAttente = false;
+    }
+
+    async Task Confirmer(Msg m, ActionProposeDto action)
+    {
+        enAttente = true;
+        m.Actions.Remove(action);
+        var r = await Api.ConfirmerActionAsync(action.Id);
+        messages.Add(new Msg
+        {
+            Role = "assistant",
+            Contenu = r.Ok && r.Valeur is { } res ? (res.Succes ? "✔ " : "✖ ") + res.Message : r.Erreur ?? "Confirmation impossible.",
+        });
+        enAttente = false;
+    }
+
+    async Task Annuler(Msg m, ActionProposeDto action)
+    {
+        m.Actions.Remove(action);
+        await Api.AnnulerActionAsync(action.Id);
+        messages.Add(new Msg { Role = "assistant", Contenu = "Action annulée." });
+    }
+
+    public void Dispose()
+    {
+        Ui.Changed -= OnUiChanged;
+        Auth.AuthenticationStateChanged -= OnAuthChanged;
+    }
+}

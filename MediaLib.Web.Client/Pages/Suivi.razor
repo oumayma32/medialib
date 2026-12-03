@@ -1,0 +1,109 @@
+@page "/suivi"
+@attribute [Authorize(Roles = "Bibliothecaire,Admin")]
+@inject MediaLibApi Api
+
+<PageTitle>Suivi des emprunts — MediaLib</PageTitle>
+<h1>Suivi des emprunts</h1>
+
+<div class="filters-dates">
+    <label class="check"><input type="checkbox" checked="@enRetard" @onchange="ChangerFiltre" /> Seulement les retards</label>
+    <label>Du <input class="input" type="date" min="2000-01-01" max="2100-12-31" value="@duTexte" @onchange="e => duTexte = e.Value?.ToString()" /></label>
+    <label>Au <input class="input" type="date" min="2000-01-01" max="2100-12-31" value="@auTexte" @onchange="e => auTexte = e.Value?.ToString()" /></label>
+    <button class="btn small" @onclick="Filtrer">Filtrer</button>
+    <button class="btn small ghost" @onclick="Reinitialiser">Réinitialiser</button>
+</div>
+@if (erreurDates is not null) { <div class="alert error">@erreurDates</div> }
+
+@if (erreur is not null) { <div class="alert error">@erreur</div> }
+@if (message is not null) { <div class="alert ok">@message</div> }
+@if (emprunts is null) { <p class="muted">Chargement…</p> }
+else if (emprunts.Count == 0) { <p class="muted">Aucun emprunt à afficher.</p> }
+else
+{
+    <div class="table-wrap"><table>
+        <thead><tr><th>Livre</th><th>Membre</th><th>Emprunté le</th><th>Retour prévu</th><th>Statut</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var e in emprunts)
+        {
+            <tr>
+                <td class="with-cover"><Cover Id="e.LivreId" Url="@e.CouvertureUrl" Titre="@e.LivreTitre" Classe="petit" />@e.LivreTitre</td>
+                <td>@e.UtilisateurNom</td>
+                <td>@Fmt.Date(e.DateEmprunt)</td>
+                <td>@Fmt.Date(e.DateRetourPrevue)</td>
+                <td>
+                    @if (e.DateRetourEffective is not null) { <span class="badge">Rendu le @Fmt.Date(e.DateRetourEffective)</span> }
+                    else if (e.EnRetard) { <span class="badge ko">En retard</span> }
+                    else { <span class="badge ok">En cours</span> }
+                </td>
+                <td>
+                    @if (e.DateRetourEffective is null)
+                    {
+                        <button class="btn small" disabled="@(enTraitement == e.Id)" @onclick="() => Retour(e)">Retour</button>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table></div>
+}
+
+@code {
+    List<EmpruntDto>? emprunts;
+    bool enRetard;
+    int enTraitement;
+    string? erreur, message, duTexte, auTexte, erreurDates;
+
+    DateOnly? du, au;
+
+    protected override async Task OnInitializedAsync() => await ChargerAsync();
+
+    static bool TryDate(string? texte, out DateOnly? date)
+    {
+        date = null;
+        if (string.IsNullOrWhiteSpace(texte)) return true;
+        if (!DateOnly.TryParseExact(texte, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)) return false;
+        date = d;
+        return true;
+    }
+
+    async Task Filtrer()
+    {
+        erreurDates = null;
+        if (!TryDate(duTexte, out var debut) || !TryDate(auTexte, out var fin)) { erreurDates = "Date invalide (format jj/mm/aaaa)."; return; }
+        var minimum = new DateOnly(2000, 1, 1);
+        var maximum = new DateOnly(2100, 12, 31);
+        if ((debut is { } a && (a < minimum || a > maximum)) || (fin is { } b && (b < minimum || b > maximum))) { erreurDates = "Les dates doivent être comprises entre 2000 et 2100."; return; }
+        if (debut is { } d1 && fin is { } d2 && d1 > d2) { erreurDates = "La date de fin doit être postérieure ou égale à la date de début."; return; }
+        du = debut;
+        au = fin;
+        await ChargerAsync();
+    }
+
+    async Task Reinitialiser()
+    {
+        duTexte = auTexte = erreurDates = null;
+        du = au = null;
+        await ChargerAsync();
+    }
+
+    async Task ChargerAsync()
+    {
+        var r = await Api.EmpruntsAsync(enRetard, du, au);
+        if (r.Ok) { emprunts = r.Valeur ?? []; erreur = null; } else erreur = r.Erreur;
+    }
+
+    async Task ChangerFiltre(ChangeEventArgs e)
+    {
+        enRetard = e.Value is true;
+        await ChargerAsync();
+    }
+
+    async Task Retour(EmpruntDto e)
+    {
+        enTraitement = e.Id; message = null;
+        var r = await Api.RetourAsync(e.Id);
+        if (r.Ok) { message = $"Retour de « {e.LivreTitre} » enregistré."; erreur = null; await ChargerAsync(); }
+        else erreur = r.Erreur;
+        enTraitement = 0;
+    }
+}

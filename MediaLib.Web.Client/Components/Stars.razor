@@ -1,0 +1,12 @@
+<span class="stars" title="@(Valeur is null ? "Pas encore noté" : $"{Valeur:0.0} / 5")">
+    @for (var i = 1; i <= 5; i++)
+    {
+        <span class="@(Valeur is double v && i <= Math.Round(v) ? "on" : "")">★</span>
+    }
+    @if (Nombre > 0) { <small class="muted">(@Nombre)</small> }
+</span>
+
+@code {
+    [Parameter] public double? Valeur { get; set; }
+    [Parameter] public int Nombre { get; set; }
+}

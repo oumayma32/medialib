@@ -1,0 +1,182 @@
+@page "/gestion/referentiels"
+@attribute [Authorize(Roles = "Bibliothecaire,Admin")]
+@inject MediaLibApi Api
+
+<PageTitle>Auteurs et catégories — MediaLib</PageTitle>
+<h1>Auteurs et catégories</h1>
+
+@if (erreur is not null) { <div class="alert error">@erreur</div> }
+@if (message is not null) { <div class="alert ok">@message</div> }
+
+<div class="grid2 top">
+    <section>
+        <div class="list-head">
+            <h2>Auteurs <span class="count">@auteurs.Count</span></h2>
+            <input class="input compact" type="search" placeholder="Filtrer…" @bind="filtreAuteur" @bind:event="oninput" />
+        </div>
+        <EditForm Model="auteurForm" OnValidSubmit="EnregistrerAuteur" class="form card">
+            <DataAnnotationsValidator />
+            <ImagePicker @bind-Value="auteurForm.ImageRef" Nom="@NomAuteurForm" Taille="64" IdGraine="auteurEdition?.Id" />
+            <div class="row">
+                <InputText class="input" placeholder="Prénom" @bind-Value="auteurForm.Prenom" />
+                <InputText class="input" placeholder="Nom" @bind-Value="auteurForm.Nom" />
+            </div>
+            <InputTextArea class="input" rows="2" placeholder="Biographie" @bind-Value="auteurForm.Biographie" />
+            <ValidationSummary />
+            <div class="row">
+                <button class="btn" type="submit">@(auteurEdition is null ? "Ajouter" : "Enregistrer")</button>
+                @if (auteurEdition is not null) { <button class="btn ghost" type="button" @onclick="AnnulerAuteur">Annuler</button> }
+            </div>
+        </EditForm>
+        <ul class="list scroll-list">
+            @foreach (var a in AuteursFiltres)
+            {
+                <li>
+                    <span class="item">
+                        <Avatar Ref="@a.ImageRef" Nom="@NomComplet(a)" Taille="40" Id="a.Id" />
+                        <span>@a.Prenom @a.Nom <small class="muted">(@a.NombreLivres livre(s))</small></span>
+                    </span>
+                    <span class="actions">
+                        <button class="btn small ghost" @onclick="() => EditerAuteur(a)">Modifier</button>
+                        <button class="btn small danger" @onclick="() => auteurASupprimer = a">Supprimer</button>
+                    </span>
+                </li>
+            }
+            @if (!AuteursFiltres.Any()) { <li class="muted">Aucun auteur.</li> }
+        </ul>
+    </section>
+
+    <section>
+        <div class="list-head">
+            <h2>Catégories <span class="count">@categories.Count</span></h2>
+            <input class="input compact" type="search" placeholder="Filtrer…" @bind="filtreCategorie" @bind:event="oninput" />
+        </div>
+        <EditForm Model="categorieForm" OnValidSubmit="EnregistrerCategorie" class="form card">
+            <DataAnnotationsValidator />
+            <ImagePicker @bind-Value="categorieForm.ImageRef" Nom="@categorieForm.Libelle" Forme="carre" Taille="64" IdGraine="categorieEdition?.Id" />
+            <InputText class="input" placeholder="Libellé" @bind-Value="categorieForm.Libelle" />
+            <ValidationSummary />
+            <div class="row">
+                <button class="btn" type="submit">@(categorieEdition is null ? "Ajouter" : "Enregistrer")</button>
+                @if (categorieEdition is not null) { <button class="btn ghost" type="button" @onclick="AnnulerCategorie">Annuler</button> }
+            </div>
+        </EditForm>
+        <ul class="list scroll-list">
+            @foreach (var c in CategoriesFiltrees)
+            {
+                <li>
+                    <span class="item">
+                        <Avatar Ref="@c.ImageRef" Nom="@c.Libelle" Taille="40" Forme="carre" Id="c.Id" />
+                        <span>@c.Libelle <small class="muted">(@c.NombreLivres livre(s))</small></span>
+                    </span>
+                    <span class="actions">
+                        <button class="btn small ghost" @onclick="() => EditerCategorie(c)">Modifier</button>
+                        <button class="btn small danger" @onclick="() => categorieASupprimer = c">Supprimer</button>
+                    </span>
+                </li>
+            }
+            @if (!CategoriesFiltrees.Any()) { <li class="muted">Aucune catégorie.</li> }
+        </ul>
+    </section>
+</div>
+
+<ConfirmModal Visible="auteurASupprimer is not null"
+              Message="@($"Supprimer l'auteur « {auteurASupprimer?.Prenom} {auteurASupprimer?.Nom} » ?")"
+              OnConfirm="SupprimerAuteur" OnCancel="() => auteurASupprimer = null" />
+<ConfirmModal Visible="categorieASupprimer is not null"
+              Message="@($"Supprimer la catégorie « {categorieASupprimer?.Libelle} » ?")"
+              OnConfirm="SupprimerCategorie" OnCancel="() => categorieASupprimer = null" />
+
+@code {
+    List<AuteurDto> auteurs = [];
+    List<CategorieDto> categories = [];
+    AuteurEditDto auteurForm = new();
+    CategorieEditDto categorieForm = new();
+    AuteurDto? auteurEdition, auteurASupprimer;
+    CategorieDto? categorieEdition, categorieASupprimer;
+    string? erreur, message, filtreAuteur, filtreCategorie;
+
+    IEnumerable<AuteurDto> AuteursFiltres => auteurs.Where(a =>
+        string.IsNullOrWhiteSpace(filtreAuteur) || NomComplet(a).Contains(filtreAuteur.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    IEnumerable<CategorieDto> CategoriesFiltrees => categories.Where(c =>
+        string.IsNullOrWhiteSpace(filtreCategorie) || c.Libelle.Contains(filtreCategorie.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    string NomAuteurForm => $"{auteurForm.Prenom} {auteurForm.Nom}".Trim();
+
+    static string NomComplet(AuteurDto a) => $"{a.Prenom} {a.Nom}";
+
+    protected override async Task OnInitializedAsync() => await ChargerAsync();
+
+    async Task ChargerAsync()
+    {
+        var a = await Api.AuteursAsync();
+        if (a.Ok) auteurs = a.Valeur ?? []; else erreur = a.Erreur;
+        var c = await Api.CategoriesAsync();
+        if (c.Ok) categories = c.Valeur ?? []; else erreur = c.Erreur;
+    }
+
+    void Retour(string? err, string ok)
+    {
+        erreur = err;
+        message = err is null ? ok : null;
+    }
+
+    void EditerAuteur(AuteurDto a)
+    {
+        auteurEdition = a;
+        auteurForm = new AuteurEditDto { Nom = a.Nom, Prenom = a.Prenom, Biographie = a.Biographie, ImageRef = a.ImageRef };
+    }
+
+    void AnnulerAuteur()
+    {
+        auteurEdition = null;
+        auteurForm = new();
+    }
+
+    async Task EnregistrerAuteur()
+    {
+        var r = auteurEdition is { } e ? await Api.ModifierAuteurAsync(e.Id, auteurForm) : await Api.CreerAuteurAsync(auteurForm);
+        Retour(r.Erreur, "Auteur enregistré.");
+        if (r.Ok) { AnnulerAuteur(); await ChargerAsync(); }
+    }
+
+    async Task SupprimerAuteur()
+    {
+        var cible = auteurASupprimer;
+        auteurASupprimer = null;
+        if (cible is null) return;
+        var r = await Api.SupprimerAuteurAsync(cible.Id);
+        Retour(r.Erreur, "Auteur supprimé.");
+        if (r.Ok) await ChargerAsync();
+    }
+
+    void EditerCategorie(CategorieDto c)
+    {
+        categorieEdition = c;
+        categorieForm = new CategorieEditDto { Libelle = c.Libelle, ImageRef = c.ImageRef };
+    }
+
+    void AnnulerCategorie()
+    {
+        categorieEdition = null;
+        categorieForm = new();
+    }
+
+    async Task EnregistrerCategorie()
+    {
+        var r = categorieEdition is { } e ? await Api.ModifierCategorieAsync(e.Id, categorieForm) : await Api.CreerCategorieAsync(categorieForm);
+        Retour(r.Erreur, "Catégorie enregistrée.");
+        if (r.Ok) { AnnulerCategorie(); await ChargerAsync(); }
+    }
+
+    async Task SupprimerCategorie()
+    {
+        var cible = categorieASupprimer;
+        categorieASupprimer = null;
+        if (cible is null) return;
+        var r = await Api.SupprimerCategorieAsync(cible.Id);
+        Retour(r.Erreur, "Catégorie supprimée.");
+        if (r.Ok) await ChargerAsync();
+    }
+}

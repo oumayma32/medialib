@@ -1,0 +1,66 @@
+@page "/admin/utilisateurs"
+@attribute [Authorize(Roles = "Admin")]
+@inject MediaLibApi Api
+
+<PageTitle>Administration — MediaLib</PageTitle>
+<h1>Administration des utilisateurs</h1>
+
+@if (erreur is not null) { <div class="alert error">@erreur</div> }
+@if (message is not null) { <div class="alert ok">@message</div> }
+@if (utilisateurs is null) { <p class="muted">Chargement…</p> }
+else
+{
+    <div class="table-wrap"><table>
+        <thead><tr><th>Utilisateur</th><th>E-mail</th><th>Rôle</th><th>Statut</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var u in utilisateurs)
+        {
+            <tr>
+                <td class="with-cover"><Avatar Ref="@u.AvatarRef" Nom="@NomComplet(u)" Taille="36" />@u.Prenom @u.Nom</td>
+                <td>@u.Email</td>
+                <td>
+                    <select class="input" value="@(u.Roles.FirstOrDefault() ?? "")" @onchange="e => ChangerRole(u, e.Value?.ToString())">
+                        @foreach (var r in Roles.Tous) { <option value="@r" selected="@(u.Roles.Contains(r))">@r</option> }
+                    </select>
+                </td>
+                <td><span class="badge @(u.Actif ? "ok" : "ko")">@(u.Actif ? "Actif" : "Désactivé")</span></td>
+                <td>
+                    <button class="btn small @(u.Actif ? "danger" : "")" @onclick="() => ChangerStatut(u)">
+                        @(u.Actif ? "Désactiver" : "Réactiver")
+                    </button>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table></div>
+}
+
+@code {
+    List<UtilisateurAdminDto>? utilisateurs;
+    string? erreur, message;
+
+    static string NomComplet(UtilisateurAdminDto u) => $"{u.Prenom} {u.Nom}";
+
+    protected override async Task OnInitializedAsync() => await ChargerAsync();
+
+    async Task ChargerAsync()
+    {
+        var r = await Api.UtilisateursAsync();
+        if (r.Ok) utilisateurs = r.Valeur ?? []; else erreur = r.Erreur;
+    }
+
+    async Task ChangerRole(UtilisateurAdminDto u, string? role)
+    {
+        if (string.IsNullOrEmpty(role)) return;
+        var r = await Api.ChangerRoleAsync(u.Id, role);
+        if (r.Ok) { message = $"Rôle de {u.Email} : {role}."; erreur = null; } else { erreur = r.Erreur; message = null; }
+        await ChargerAsync();
+    }
+
+    async Task ChangerStatut(UtilisateurAdminDto u)
+    {
+        var r = await Api.ChangerStatutAsync(u.Id, !u.Actif);
+        if (r.Ok) { message = $"Compte {u.Email} {(u.Actif ? "désactivé" : "réactivé")}."; erreur = null; } else { erreur = r.Erreur; message = null; }
+        await ChargerAsync();
+    }
+}

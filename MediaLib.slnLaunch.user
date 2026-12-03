@@ -1,0 +1,15 @@
+[
+  {
+    "Name": "Nouveau profil",
+    "Projects": [
+      {
+        "Path": "MediaLib.Api\\MediaLib.Api.csproj",
+        "Action": "Start"
+      },
+      {
+        "Path": "MediaLib.Web\\MediaLib.Web.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]

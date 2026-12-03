@@ -1,0 +1,142 @@
+@page "/livres/{Id:int}"
+@inject MediaLibApi Api
+@inject NavigationManager Nav
+
+<PageTitle>@(livre?.Titre ?? "Livre") — MediaLib</PageTitle>
+
+@if (erreur is not null && livre is null)
+{
+    <div class="alert error">@erreur</div>
+    <a href="catalogue">← Retour au catalogue</a>
+}
+else if (livre is null)
+{
+    <p class="muted">Chargement…</p>
+}
+else
+{
+    <a href="catalogue">← Catalogue</a>
+    <div class="detail">
+        <Cover Id="livre.Id" Url="@livre.CouvertureUrl" Titre="@livre.Titre" Classe="grand" />
+        <div>
+            <h1>@livre.Titre</h1>
+            <p class="muted">@livre.AuteurNom · @livre.CategorieLibelle · @livre.AnneePublication · ISBN @livre.Isbn</p>
+            <Stars Valeur="livre.NoteMoyenne" Nombre="livre.NombreAvis" />
+            <p>@(livre.Resume ?? "Aucun résumé.")</p>
+            <p class="muted">Frais d'emprunt : <b>@Argent.Prix(livre.PrixMillimes)</b> · durée 21 jours · une pénalité s'applique par jour de retard</p>
+            <p>
+                <span class="badge @(livre.NombreDisponibles > 0 ? "ok" : "ko")">
+                    @livre.NombreDisponibles / @livre.NombreExemplaires exemplaire(s) disponible(s)
+                </span>
+            </p>
+
+            @if (message is not null) { <div class="alert ok">@message</div> }
+            @if (erreur is not null) { <div class="alert error">@erreur</div> }
+
+            <AuthorizeView Roles="Membre">
+                <Authorized>
+                    <button class="btn green" disabled="@(livre.NombreDisponibles == 0 || enCours)" @onclick="Emprunter">
+                        @(enCours ? "Traitement…" : "Emprunter ce livre")
+                    </button>
+                </Authorized>
+            </AuthorizeView>
+            <AuthorizeView>
+                <NotAuthorized>
+                    <a class="btn ghost" href="@UrlConnexion">Connectez-vous pour emprunter</a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+    </div>
+
+    <h2>Avis des lecteurs</h2>
+    @if (avis.Count == 0) { <p class="muted">Aucun avis pour le moment.</p> }
+    @foreach (var a in avis)
+    {
+        <div class="card review">
+            <Avatar Ref="@a.AvatarRef" Nom="@a.UtilisateurNom" Taille="30" /> <strong>@a.UtilisateurNom</strong> <Stars Valeur="a.Note" />
+            <small class="muted">@Fmt.Date(a.Date)</small>
+            @if (!string.IsNullOrWhiteSpace(a.Commentaire)) { <p>@a.Commentaire</p> }
+        </div>
+    }
+
+    <AuthorizeView Roles="Membre" Context="auth">
+    <h3>Donner votre avis</h3>
+        <p class="muted">Vous pouvez noter un livre que vous avez emprunté.</p>
+        <EditForm Model="nouvelAvis" OnValidSubmit="PublierAvis" class="form">
+            <DataAnnotationsValidator />
+            <label>Note (1 à 5)
+                <InputNumber class="input" @bind-Value="nouvelAvis.Note" />
+            </label>
+            <ValidationMessage For="() => nouvelAvis.Note" />
+            <label>Commentaire
+                <InputTextArea class="input" @bind-Value="nouvelAvis.Commentaire" rows="3" />
+            </label>
+            <ValidationMessage For="() => nouvelAvis.Commentaire" />
+            <button class="btn" type="submit">Publier</button>
+        </EditForm>
+    </AuthorizeView>
+
+    @if (similaires.Count > 0)
+    {
+        <h2>Dans le même esprit</h2>
+        <div class="grid">
+            @foreach (var s in similaires) { <BookCard Livre="s" /> }
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    LivreDto? livre;
+    List<AvisDto> avis = [];
+    List<LivreDto> similaires = [];
+    AvisCreateDto nouvelAvis = new();
+    string? erreur, message;
+    bool enCours;
+
+    string UrlConnexion => $"connexion?returnUrl={Uri.EscapeDataString("livres/" + Id)}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        livre = null; erreur = null; message = null;
+        var r = await Api.LivreAsync(Id);
+        if (!r.Ok) { erreur = r.Erreur; return; }
+        livre = r.Valeur;
+        await ChargerAnnexesAsync();
+    }
+
+    async Task ChargerAnnexesAsync()
+    {
+        var a = await Api.AvisAsync(Id);
+        if (a.Ok) avis = a.Valeur ?? [];
+        var s = await Api.SimilairesAsync(Id);
+        if (s.Ok) similaires = s.Valeur ?? [];
+    }
+
+    async Task Emprunter()
+    {
+        enCours = true; erreur = null; message = null;
+        var r = await Api.EmprunterAsync(Id);
+        if (r.Ok)
+        {
+            message = $"Emprunt enregistré : retour prévu le {Fmt.Date(r.Valeur!.DateRetourPrevue)}.";
+            var maj = await Api.LivreAsync(Id);
+            if (maj.Ok) livre = maj.Valeur;
+        }
+        else erreur = r.Erreur;
+        enCours = false;
+    }
+
+    async Task PublierAvis()
+    {
+        erreur = null; message = null;
+        var r = await Api.PublierAvisAsync(Id, nouvelAvis);
+        if (!r.Ok) { erreur = r.Erreur; return; }
+        message = "Merci pour votre avis !";
+        nouvelAvis = new();
+        var maj = await Api.LivreAsync(Id);
+        if (maj.Ok) livre = maj.Valeur;
+        await ChargerAnnexesAsync();
+    }
+}

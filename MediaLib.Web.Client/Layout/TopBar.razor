@@ -1,0 +1,44 @@
+@using System.Security.Claims
+@inject NavigationManager Nav
+@inject AssistantUi Assistant
+
+<header class="topbar">
+    <div class="search">
+        <input type="search" placeholder="Rechercher un titre ou un auteur…" value="@terme"
+               @oninput="e => terme = e.Value?.ToString() ?? string.Empty" @onkeydown="Touche" />
+        <button class="search-btn" @onclick="Chercher" aria-label="Rechercher"><Icon Nom="search" Taille="18" /></button>
+    </div>
+
+    <div class="top-actions">
+        <button class="ask" @onclick="() => Assistant.Ouvrir()"><Icon Nom="sparkles" Taille="16" /> Demander à l'assistant</button>
+        <AuthorizeView>
+            <Authorized>
+                <a class="user-chip" href="profil">
+                    <Avatar Ref="@AvatarDe(context.User)" Nom="@(context.User.Identity?.Name ?? "?")" Taille="36" />
+                    <span class="user-name">@context.User.Identity?.Name</span>
+                </a>
+            </Authorized>
+            <NotAuthorized>
+                <a class="btn small ghost" href="connexion">Connexion</a>
+                <a class="btn small" href="inscription">Inscription</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
+</header>
+
+@code {
+    string terme = "";
+
+    static string? AvatarDe(ClaimsPrincipal u) => u.FindFirst("avatar")?.Value;
+
+    void Chercher()
+    {
+        if (string.IsNullOrWhiteSpace(terme)) return;
+        Nav.NavigateTo($"catalogue?q={Uri.EscapeDataString(terme.Trim())}");
+    }
+
+    void Touche(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") Chercher();
+    }
+}

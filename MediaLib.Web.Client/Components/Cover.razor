@@ -1,0 +1,12 @@
+@inject ApiOptions Options
+
+<img class="cover-img @Classe" src="@Source" alt="Couverture de @Titre" loading="lazy" />
+
+@code {
+    [Parameter] public int Id { get; set; }
+    [Parameter] public string? Url { get; set; }
+    [Parameter] public string Titre { get; set; } = "";
+    [Parameter] public string? Classe { get; set; }
+
+    string Source => Fmt.Resoudre(Options.BaseUri, Url) ?? new Uri(Options.BaseUri, $"api/livres/{Id}/couverture").ToString();
+}

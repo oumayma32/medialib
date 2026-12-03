@@ -1,0 +1,13 @@
+<a class="book" href="livres/@Livre.Id">
+    <Cover Id="Livre.Id" Url="@Livre.CouvertureUrl" Titre="@Livre.Titre" />
+    <h3>@Livre.Titre</h3>
+    <p>@Livre.AuteurNom</p>
+    <div class="meta">
+        <span class="note"><Icon Nom="star" Taille="12" /> @(Livre.NoteMoyenne is double n ? n.ToString("0.0") : "Nouveau")</span>
+        <span class="dispo @(Livre.NombreDisponibles > 0 ? "ok" : "ko")">@(Livre.NombreDisponibles > 0 ? "Disponible" : "Emprunté")</span>
+    </div>
+</a>
+
+@code {
+    [Parameter, EditorRequired] public LivreDto Livre { get; set; } = default!;
+}

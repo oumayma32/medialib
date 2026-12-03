@@ -1,0 +1,177 @@
+@page "/"
+@implements IDisposable
+@inject MediaLibApi Api
+@inject AuthenticationStateProvider AuthProvider
+@inject AssistantUi Assistant
+
+<PageTitle>MediaLib</PageTitle>
+
+<div class="home-grid">
+    <div class="home-main">
+        <section class="hero">
+            <div class="hero-text">
+                <h1>Les livres les plus empruntés ce mois-ci</h1>
+                <p>Découvrez les titres du moment et trouvez votre prochaine lecture.</p>
+                <a class="btn light" href="catalogue">Voir le catalogue</a>
+            </div>
+            <svg class="hero-art" viewBox="0 0 320 200" aria-hidden="true">
+                <path d="M0 150 C60 120 110 190 180 150 S280 120 320 150 V200 H0Z" fill="#fff" fill-opacity=".08" />
+                <path d="M0 176 C70 150 120 206 190 172 S290 150 320 172 V200 H0Z" fill="#fff" fill-opacity=".08" />
+                <g transform="translate(62 36)">
+                    <path d="M98 118 L8 102 V24 L98 40 Z" fill="#f4effb" />
+                    <path d="M98 118 L188 102 V24 L98 40 Z" fill="#e0d3f2" />
+                    <path d="M98 40 V118" stroke="#9a6bc4" stroke-width="3" />
+                    <rect x="24" y="48" width="56" height="5" rx="2.5" fill="#b9a3d6" />
+                    <rect x="24" y="62" width="48" height="5" rx="2.5" fill="#b9a3d6" />
+                    <rect x="24" y="76" width="52" height="5" rx="2.5" fill="#b9a3d6" />
+                    <rect x="118" y="48" width="48" height="5" rx="2.5" fill="#c9b6e2" />
+                    <rect x="118" y="62" width="56" height="5" rx="2.5" fill="#c9b6e2" />
+                </g>
+                <circle cx="268" cy="44" r="5" fill="#9bd36b" />
+                <circle cx="46" cy="62" r="4" fill="#fff" fill-opacity=".5" />
+                <path d="M286 92l2.4 6.2 6.2 2.4-6.2 2.4-2.4 6.2-2.4-6.2-6.2-2.4 6.2-2.4z" fill="#fff" fill-opacity=".8" />
+            </svg>
+        </section>
+
+        <div class="section-head">
+            <h2>Populaires</h2>
+            <a href="catalogue">Voir tout</a>
+        </div>
+        @if (erreur is not null) { <div class="alert error">@erreur</div> }
+        <div class="books-row">
+            @foreach (var l in populaires) { <BookCard Livre="l" /> }
+        </div>
+
+        <div class="section-head">
+            <h2>Auteurs à la une</h2>
+        </div>
+        <div class="authors-row">
+            @foreach (var a in auteurs)
+            {
+                <a class="author" href="@LienAuteur(a)">
+                    <span class="author-ring"><Avatar Ref="@a.ImageRef" Nom="@NomComplet(a)" Taille="62" Id="a.Id" /></span>
+                    <span class="author-name">@a.Prenom @a.Nom</span>
+                    <small>@a.NombreLivres livre(s)</small>
+                </a>
+            }
+        </div>
+
+        <div class="stats-row">
+            <div class="stat"><span class="stat-icon"><Icon Nom="book" Taille="22" /></span><b>@totalLivres</b><small>Livres</small></div>
+            <div class="stat"><span class="stat-icon"><Icon Nom="users" Taille="22" /></span><b>@auteurs.Count</b><small>Auteurs</small></div>
+            <div class="stat"><span class="stat-icon"><Icon Nom="layers" Taille="22" /></span><b>@nombreCategories</b><small>Catégories</small></div>
+        </div>
+
+        @if (recommandations.Count > 0)
+        {
+            <div class="section-head"><h2>Recommandés pour vous</h2></div>
+            <div class="books-row">
+                @foreach (var l in recommandations) { <BookCard Livre="l" /> }
+            </div>
+        }
+
+        <div class="section-head"><h2>Nouveautés</h2><a href="catalogue">Voir tout</a></div>
+        <div class="books-row">
+            @foreach (var l in derniers) { <BookCard Livre="l" /> }
+        </div>
+    </div>
+
+    <aside class="home-side">
+        <AuthorizeView Roles="Membre">
+            <Authorized>
+                <div class="side-card">
+                    <h3>Prochains retours</h3>
+                    @if (prochains.Count == 0)
+                    {
+                        <p class="muted">Aucun emprunt en cours.</p>
+                    }
+                    @foreach (var e in prochains)
+                    {
+                        <a class="due" href="livres/@e.LivreId">
+                            <Cover Id="e.LivreId" Url="@e.CouvertureUrl" Titre="@e.LivreTitre" Classe="petit" />
+                            <span><b>@e.LivreTitre</b><small class="@(e.EnRetard ? "late" : "")">@(e.EnRetard ? "En retard · " : "Retour le ")@Fmt.Date(e.DateRetourPrevue)</small></span>
+                        </a>
+                    }
+                </div>
+            </Authorized>
+        </AuthorizeView>
+        <AuthorizeView>
+            <NotAuthorized>
+                <div class="side-card join">
+                    <h3>Rejoignez la communauté des lecteurs</h3>
+                    <p>Empruntez en ligne, suivez vos retours et donnez votre avis.</p>
+                    <a class="btn green" href="inscription">Créer un compte</a>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
+
+        <div class="side-card ai">
+            <h3>Besoin d'une idée de lecture ?</h3>
+            <p>L'assistant cherche dans le catalogue et vous propose des livres disponibles.</p>
+            <button class="btn light" @onclick="() => Assistant.Ouvrir()">Demander à l'assistant</button>
+        </div>
+    </aside>
+</div>
+
+@code {
+    [CascadingParameter] Task<AuthenticationState>? EtatAuth { get; set; }
+
+    List<LivreDto> populaires = [], derniers = [], recommandations = [];
+    List<AuteurDto> auteurs = [];
+    List<EmpruntDto> prochains = [];
+    int totalLivres, nombreCategories;
+    string? erreur;
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthProvider.AuthenticationStateChanged += OnAuthChanged;
+
+        var tPop = Api.PopulairesAsync(8);
+        var tNew = Api.DerniersAsync(8);
+        var tAut = Api.AuteursAsync();
+        var tCat = Api.CategoriesAsync();
+        var tTot = Api.LivresAsync(new LivreFiltre { PageSize = 1 });
+        await Task.WhenAll(tPop, tNew, tAut, tCat, tTot);
+
+        var pop = await tPop;
+        if (pop.Ok) populaires = pop.Valeur ?? []; else erreur = pop.Erreur;
+        var nouveaux = await tNew;
+        if (nouveaux.Ok) derniers = nouveaux.Valeur ?? [];
+        var aut = await tAut;
+        if (aut.Ok) auteurs = (aut.Valeur ?? []).OrderByDescending(a => a.NombreLivres).ThenBy(a => a.Nom).Take(7).ToList();
+        var cat = await tCat;
+        if (cat.Ok) nombreCategories = cat.Valeur?.Count ?? 0;
+        var tot = await tTot;
+        if (tot.Ok) totalLivres = tot.Valeur?.TotalCount ?? 0;
+
+        await ChargerMembreAsync();
+    }
+
+    async Task ChargerMembreAsync()
+    {
+        var etat = await AuthProvider.GetAuthenticationStateAsync();
+        if (etat.User.Identity?.IsAuthenticated != true || !etat.User.IsInRole("Membre"))
+        {
+            recommandations = [];
+            prochains = [];
+            return;
+        }
+        var reco = await Api.RecommandationsAsync();
+        if (reco.Ok) recommandations = reco.Valeur ?? [];
+        var emp = await Api.MesEmpruntsAsync();
+        if (emp.Ok)
+            prochains = (emp.Valeur ?? []).Where(e => e.DateRetourEffective is null).OrderBy(e => e.DateRetourPrevue).Take(4).ToList();
+    }
+
+    void OnAuthChanged(Task<AuthenticationState> etat) => _ = InvokeAsync(async () =>
+    {
+        await ChargerMembreAsync();
+        StateHasChanged();
+    });
+
+    static string NomComplet(AuteurDto a) => $"{a.Prenom} {a.Nom}";
+
+    static string LienAuteur(AuteurDto a) => $"catalogue?q={Uri.EscapeDataString(a.Nom)}";
+
+    public void Dispose() => AuthProvider.AuthenticationStateChanged -= OnAuthChanged;
+}

@@ -1,0 +1,121 @@
+@inject MediaLibApi Api
+@inject ApiOptions Options
+
+<div class="picker">
+    <div class="picker-main">
+        @if (apercu is not null)
+        {
+            <img class="avatar-img @Forme" style="width:@(Taille)px;height:@(Taille)px" src="@apercu" alt="Aperçu" />
+        }
+        else
+        {
+            <Avatar Ref="@Value" Nom="@Nom" Taille="Taille" Forme="@Forme" Id="IdGraine" />
+        }
+        <div class="picker-actions">
+            <label class="btn small ghost file-btn">
+                @(enCours ? "Envoi en cours…" : "Choisir une photo")
+                <InputFile OnChange="Choisir" accept="image/png,image/jpeg,image/webp,image/gif" disabled="@enCours" hidden />
+            </label>
+            @if (!string.IsNullOrEmpty(Value) || apercu is not null)
+            {
+                <button type="button" class="btn small ghost" @onclick="Retirer">Retirer</button>
+            }
+            <small class="muted">PNG, JPEG, WebP ou GIF · 2 Mo maximum</small>
+        </div>
+    </div>
+
+    @if (Avatars)
+    {
+        <div class="avatar-grid">
+            @for (var i = 0; i < 12; i++)
+            {
+                var n = i;
+                <button type="button" class="avatar-choice @(Value == ReferenceAvatar(n) && apercu is null ? "on" : "")" @onclick="() => ChoisirAvatar(n)">
+                    <img src="@UrlAvatar(n)" alt="Avatar @(n + 1)" width="48" height="48" />
+                </button>
+            }
+        </div>
+    }
+
+    @if (erreur is not null)
+    {
+        <div class="alert error">@erreur</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public string Nom { get; set; } = "";
+    [Parameter] public int Taille { get; set; } = 72;
+    [Parameter] public string Forme { get; set; } = "rond";
+    [Parameter] public bool Avatars { get; set; }
+    [Parameter] public bool Differe { get; set; }
+    [Parameter] public EventCallback<IBrowserFile?> OnFichier { get; set; }
+    [Parameter] public int? IdGraine { get; set; }
+
+    string? apercu, erreur;
+    bool enCours;
+
+    static string ReferenceAvatar(int n) => $"avatar:{n}";
+    string UrlAvatar(int n) => new Uri(Options.BaseUri, $"api/avatars/{n}").ToString();
+
+    async Task Choisir(InputFileChangeEventArgs e)
+    {
+        erreur = null;
+        var fichier = e.File;
+        if (fichier is null) return;
+        if (fichier.Size > 2_000_000) { erreur = "Image trop lourde (2 Mo maximum)."; return; }
+        if (!fichier.ContentType.StartsWith("image/", StringComparison.Ordinal)) { erreur = "Le fichier doit être une image."; return; }
+
+        enCours = true;
+        try
+        {
+            if (Differe)
+            {
+                using var flux = fichier.OpenReadStream(2_000_000);
+                using var ms = new MemoryStream();
+                await flux.CopyToAsync(ms);
+                apercu = $"data:{fichier.ContentType};base64,{Convert.ToBase64String(ms.ToArray())}";
+                Value = null;
+                await ValueChanged.InvokeAsync(null);
+                await OnFichier.InvokeAsync(fichier);
+            }
+            else
+            {
+                var r = await Api.TeleverserAsync(fichier);
+                if (r.Ok && r.Valeur is { } res)
+                {
+                    Value = res.Ref;
+                    await ValueChanged.InvokeAsync(Value);
+                }
+                else erreur = r.Erreur;
+            }
+        }
+        catch (IOException)
+        {
+            erreur = "Fichier illisible.";
+        }
+        finally
+        {
+            enCours = false;
+        }
+    }
+
+    async Task ChoisirAvatar(int n)
+    {
+        apercu = null;
+        erreur = null;
+        Value = ReferenceAvatar(n);
+        await ValueChanged.InvokeAsync(Value);
+        await OnFichier.InvokeAsync(null);
+    }
+
+    async Task Retirer()
+    {
+        apercu = null;
+        Value = null;
+        await ValueChanged.InvokeAsync(null);
+        await OnFichier.InvokeAsync(null);
+    }
+}

@@ -1,0 +1,46 @@
+@page "/connexion"
+@inject AuthSession Session
+@inject NavigationManager Nav
+
+<PageTitle>Connexion — MediaLib</PageTitle>
+<div class="narrow card">
+    <h1>Connexion</h1>
+    <EditForm Model="modele" OnValidSubmit="Valider" class="form">
+        <DataAnnotationsValidator />
+        <label>E-mail <InputText class="input" type="email" @bind-Value="modele.Email" autocomplete="username" /></label>
+        <ValidationMessage For="() => modele.Email" />
+        <label>Mot de passe <InputText class="input" type="password" @bind-Value="modele.MotDePasse" autocomplete="current-password" /></label>
+        <ValidationMessage For="() => modele.MotDePasse" />
+        @if (erreur is not null) { <div class="alert error">@erreur</div> }
+        <button class="btn" type="submit" disabled="@enCours">@(enCours ? "Connexion…" : "Se connecter")</button>
+    </EditForm>
+    <p class="muted">Pas de compte ? <a href="inscription">Créez-en un</a>.</p>
+    <details class="muted">
+        <summary>Comptes de démonstration</summary>
+        <ul>
+            <li>membre@medialib.tn / Membre123!</li>
+            <li>biblio@medialib.tn / Biblio123!</li>
+            <li>admin@medialib.tn / Admin123!</li>
+        </ul>
+    </details>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")] public string? ReturnUrl { get; set; }
+
+    ConnexionDto modele = new();
+    string? erreur;
+    bool enCours;
+
+    async Task Valider()
+    {
+        enCours = true; erreur = null;
+        erreur = await Session.ConnexionAsync(modele);
+        enCours = false;
+        if (erreur is null) Nav.NavigateTo(Destination());
+    }
+
+    string Destination() =>
+        !string.IsNullOrWhiteSpace(ReturnUrl) && !ReturnUrl.StartsWith('/') && !ReturnUrl.Contains(':') && !ReturnUrl.Contains('\\')
+            ? ReturnUrl : "";
+}

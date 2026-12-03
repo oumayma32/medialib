@@ -1,0 +1,59 @@
+@page "/inscription"
+@inject AuthSession Session
+@inject MediaLibApi Api
+@inject NavigationManager Nav
+
+<PageTitle>Inscription — MediaLib</PageTitle>
+<div class="narrow card">
+    <h1>Créer un compte</h1>
+    <EditForm Model="modele" OnValidSubmit="Valider" class="form">
+        <DataAnnotationsValidator />
+        <div class="form-label">Votre photo de profil</div>
+        <ImagePicker @bind-Value="modele.AvatarRef" Nom="@($"{modele.Prenom} {modele.Nom}")" Avatars="true" Differe="true" OnFichier="FichierChoisi" Taille="84" />
+        <small class="muted">Choisissez un avatar ou téléversez votre propre photo (facultatif).</small>
+        <label>Prénom <InputText class="input" maxlength="60" @bind-Value="modele.Prenom" /></label>
+        <ValidationMessage For="() => modele.Prenom" />
+        <label>Nom <InputText class="input" maxlength="60" @bind-Value="modele.Nom" /></label>
+        <ValidationMessage For="() => modele.Nom" />
+        <label>E-mail <InputText class="input" type="email" maxlength="254" @bind-Value="modele.Email" autocomplete="username" /></label>
+        <ValidationMessage For="() => modele.Email" />
+        <label>Numéro WhatsApp (facultatif)
+            <InputText class="input" type="tel" inputmode="tel" maxlength="20" placeholder="+216 22 123 456" @bind-Value="modele.Telephone" />
+        </label>
+        <ValidationMessage For="() => modele.Telephone" />
+        <label class="check"><InputCheckbox @bind-Value="modele.WhatsAppActif" /> Recevoir mes confirmations d'emprunt, rappels et alertes de retard par WhatsApp</label>
+        <ValidationMessage For="() => modele.WhatsAppActif" />
+        <label>Mot de passe <InputText class="input" type="password" @bind-Value="modele.MotDePasse" autocomplete="new-password" /></label>
+        <ValidationMessage For="() => modele.MotDePasse" />
+        <small class="muted">8 caractères minimum, avec une majuscule et un chiffre.</small>
+        @if (erreur is not null) { <div class="alert error">@erreur</div> }
+        <button class="btn" type="submit" disabled="@enCours">@(enCours ? "Création…" : "S'inscrire")</button>
+    </EditForm>
+</div>
+
+@code {
+    InscriptionDto modele = new() { AvatarRef = $"avatar:{Random.Shared.Next(ImageRefs.NombreAvatars)}" };
+    IBrowserFile? fichier;
+    string? erreur;
+    bool enCours;
+
+    void FichierChoisi(IBrowserFile? f) => fichier = f;
+
+    async Task Valider()
+    {
+        enCours = true;
+        erreur = null;
+        erreur = await Session.InscriptionAsync(modele);
+        if (erreur is null && fichier is not null)
+        {
+            var envoi = await Api.TeleverserAsync(fichier);
+            if (envoi.Ok && envoi.Valeur is { } res)
+            {
+                await Api.ModifierProfilAsync(new ProfilEditDto { Nom = modele.Nom, Prenom = modele.Prenom, AvatarRef = res.Ref });
+                await Session.RenouvelerAsync();
+            }
+        }
+        enCours = false;
+        if (erreur is null) Nav.NavigateTo("");
+    }
+}

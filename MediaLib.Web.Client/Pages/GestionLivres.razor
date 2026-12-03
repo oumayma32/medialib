@@ -1,0 +1,181 @@
+@page "/gestion/livres"
+@attribute [Authorize(Roles = "Bibliothecaire,Admin")]
+@inject MediaLibApi Api
+
+<PageTitle>Gestion des livres — MediaLib</PageTitle>
+<h1>Gestion du catalogue — Livres</h1>
+
+@if (erreur is not null) { <div class="alert error">@erreur</div> }
+@if (message is not null) { <div class="alert ok">@message</div> }
+
+<button class="btn" @onclick="Nouveau">＋ Nouveau livre</button>
+
+@if (formulaireOuvert)
+{
+    <div class="card">
+        <h2>@(idEdition is null ? "Nouveau livre" : "Modifier le livre")</h2>
+        <EditForm Model="form" OnValidSubmit="Enregistrer" class="form grid2">
+            <DataAnnotationsValidator />
+            <label>Titre <InputText class="input" maxlength="200" @bind-Value="form.Titre" /></label>
+            <label>ISBN (10 ou 13)
+                <InputText class="input" inputmode="numeric" maxlength="20" @bind-Value="form.Isbn" @bind-Value:event="oninput" />
+                @if (IsbnIndice is { } indice)
+                {
+                    <small class="hint">@indice.Message @if (indice.Suggestion is not null) { <button type="button" class="link-btn" @onclick="() => form.Isbn = indice.Suggestion">Corriger</button> }</small>
+                }
+                else if (!string.IsNullOrWhiteSpace(form.Isbn))
+                {
+                    <small class="hint ok">ISBN valide ✓</small>
+                }
+            </label>
+            <label>Auteur
+                <InputSelect class="input" @bind-Value="form.AuteurId">
+                    <option value="0">— Choisir —</option>
+                    @foreach (var a in auteurs) { <option value="@a.Id">@a.Prenom @a.Nom</option> }
+                </InputSelect>
+            </label>
+            <label>Catégorie
+                <InputSelect class="input" @bind-Value="form.CategorieId">
+                    <option value="0">— Choisir —</option>
+                    @foreach (var c in categories) { <option value="@c.Id">@c.Libelle</option> }
+                </InputSelect>
+            </label>
+            <label>Année de publication <InputNumber class="input" min="1400" max="@(DateTime.Now.Year + 1)" step="1" @bind-Value="form.AnneePublication" /></label>
+            <label>Exemplaires <InputNumber class="input" min="1" max="1000" step="1" @bind-Value="form.NombreExemplaires" /></label>
+            <label>Frais d'emprunt (TND) <InputNumber class="input" min="0" max="500" step="0.001" @bind-Value="PrixTnd" /></label>
+            <div class="full">
+                <div class="form-label">Image de couverture</div>
+                <ImagePicker @bind-Value="form.CouvertureUrl" Nom="@form.Titre" Forme="carre" Taille="90" IdGraine="idEdition" />
+            </div>
+            <label class="full">Ou adresse web d'une image (facultatif) <InputText class="input" placeholder="https://…" @bind-Value="urlExterne" /></label>
+            <label class="full">Résumé <InputTextArea class="input" rows="3" @bind-Value="form.Resume" /></label>
+            <div class="full"><ValidationSummary /></div>
+            <div class="full row">
+                <button class="btn" type="submit">Enregistrer</button>
+                <button class="btn ghost" type="button" @onclick="Fermer">Annuler</button>
+            </div>
+        </EditForm>
+    </div>
+}
+
+<div class="filters">
+    <input class="input" type="search" placeholder="Filtrer par titre ou auteur…" @bind="recherche" @bind:event="oninput" @bind:after="RechercherAsync" />
+</div>
+
+@if (resultat is not null)
+{
+    <div class="table-wrap scroll"><table>
+        <thead><tr><th>Titre</th><th>Auteur</th><th>Catégorie</th><th>ISBN</th><th>Stock</th><th>Frais</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var l in resultat.Items)
+        {
+            <tr>
+                <td class="with-cover"><Cover Id="l.Id" Url="@l.CouvertureUrl" Titre="@l.Titre" Classe="petit" /><a href="livres/@l.Id">@l.Titre</a></td>
+                <td>@l.AuteurNom</td>
+                <td>@l.CategorieLibelle</td>
+                <td>@l.Isbn</td>
+                <td>@l.NombreDisponibles / @l.NombreExemplaires</td>
+                <td>@Argent.Prix(l.PrixMillimes)</td>
+                <td class="actions">
+                    <button class="btn small ghost" @onclick="() => Modifier(l)">Modifier</button>
+                    <button class="btn small danger" @onclick="() => aSupprimer = l">Supprimer</button>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table></div>
+    <Pager Page="resultat.Page" TotalPages="resultat.TotalPages" OnPage="AllerPage" />
+}
+
+<ConfirmModal Visible="aSupprimer is not null"
+              Message="@($"Supprimer définitivement « {aSupprimer?.Titre} » ?")"
+              OnConfirm="Supprimer" OnCancel="() => aSupprimer = null" />
+
+@code {
+    PagedResult<LivreDto>? resultat;
+    List<AuteurDto> auteurs = [];
+    List<CategorieDto> categories = [];
+    LivreEditDto form = new();
+    LivreDto? aSupprimer;
+    int? idEdition;
+    bool formulaireOuvert;
+    string? recherche, erreur, message, urlExterne;
+    int page = 1;
+
+    decimal PrixTnd
+    {
+        get => form.PrixMillimes / 1000m;
+        set => form.PrixMillimes = value is < 0 or > 500 ? -1 : (int)Math.Round(value * 1000m);
+    }
+
+    (string Message, string? Suggestion)? IsbnIndice
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(form.Isbn) || IsbnHelper.EstValide(form.Isbn)) return null;
+            var suggestion = IsbnHelper.Suggestion(form.Isbn);
+            return suggestion is null
+                ? ("10 ou 13 caractères attendus.", null)
+                : ($"Clé de contrôle incorrecte. ISBN valide le plus proche : {suggestion}.", suggestion);
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var a = await Api.AuteursAsync();
+        if (a.Ok) auteurs = a.Valeur ?? [];
+        var c = await Api.CategoriesAsync();
+        if (c.Ok) categories = c.Valeur ?? [];
+        await ChargerAsync();
+    }
+
+    async Task ChargerAsync()
+    {
+        var r = await Api.LivresAsync(new LivreFiltre { Recherche = recherche, Page = page, PageSize = 10 });
+        if (r.Ok) resultat = r.Valeur; else erreur = r.Erreur;
+    }
+
+    async Task RechercherAsync() { page = 1; await ChargerAsync(); }
+    async Task AllerPage(int p) { page = p; await ChargerAsync(); }
+
+    void Nouveau()
+    {
+        form = new LivreEditDto();
+        idEdition = null; formulaireOuvert = true; erreur = null; message = null; urlExterne = null;
+    }
+
+    void Modifier(LivreDto l)
+    {
+        form = new LivreEditDto
+        {
+            Titre = l.Titre, Isbn = l.Isbn, Resume = l.Resume, AnneePublication = l.AnneePublication,
+            NombreExemplaires = l.NombreExemplaires, CouvertureUrl = l.CouvertureUrl,
+            AuteurId = l.AuteurId, CategorieId = l.CategorieId,
+        };
+        idEdition = l.Id; formulaireOuvert = true; erreur = null; message = null;
+        urlExterne = l.CouvertureUrl is { } u && u.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? u : null;
+        if (urlExterne is not null) form.CouvertureUrl = null;
+    }
+
+    void Fermer() => formulaireOuvert = false;
+
+    async Task Enregistrer()
+    {
+        erreur = null; message = null;
+        if (!string.IsNullOrWhiteSpace(urlExterne)) form.CouvertureUrl = urlExterne.Trim();
+        var r = idEdition is int id ? await Api.ModifierLivreAsync(id, form) : await Api.CreerLivreAsync(form);
+        if (!r.Ok) { erreur = r.Erreur; return; }
+        message = idEdition is null ? "Livre créé." : "Livre modifié.";
+        formulaireOuvert = false;
+        await ChargerAsync();
+    }
+
+    async Task Supprimer()
+    {
+        var cible = aSupprimer;
+        aSupprimer = null;
+        if (cible is null) return;
+        var r = await Api.SupprimerLivreAsync(cible.Id);
+        if (r.Ok) { message = "Livre supprimé."; erreur = null; await ChargerAsync(); } else { erreur = r.Erreur; message = null; }
+    }
+}
